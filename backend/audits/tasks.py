@@ -59,7 +59,7 @@ def finalize_audit(cwv_results, audit_id):
 
     return f"Audit Complete! Crawled through {visited_count} pages"
 
-    
+
 def _execute_seo_audit(self, audit_id):
     audit_website = Audit.objects.get(id=audit_id)
 
@@ -152,7 +152,7 @@ def _execute_seo_audit(self, audit_id):
                     urls_to_visit.append((sitemap_url, 0))
                     queued_urls.add(sitemap_url)
 
-    MAX_DEPTH = 5  
+    MAX_DEPTH = 5
     try:
         MAX_PAGES = 10
         CONCURRENT_REQUESTS = min(15, MAX_PAGES)
@@ -272,14 +272,25 @@ def run_seo_audit(self, audit_id):
     )
     try:
         res = _execute_seo_audit(self, audit_id)
-        update_process_status(
-            process_type="audit",
-            object_id=audit_id,
-            status="RUNNING",
-            current_step="ANALYZING",
-            message="Analyzing page performance & Core Web Vitals",
-            progress_percent=70
-        )
+        status = Audit.objects.get(id=audit_id).status
+        if status == "FAILED":
+            update_process_status(
+                process_type="audit",
+                object_id=audit_id,
+                status="FAILED",
+                current_step="FAILED",
+                message="Audit failed: website could not be audited",
+                progress_percent=100
+            )
+        elif status != "DONE":
+            update_process_status(
+                process_type="audit",
+                object_id=audit_id,
+                status="RUNNING",
+                current_step="ANALYZING",
+                message="Analyzing page performance & Core Web Vitals",
+                progress_percent=70
+            )
         return res
     except Retry as retry_exc:
         raise retry_exc
@@ -297,11 +308,11 @@ def run_seo_audit(self, audit_id):
                 message=f"Audit failed: {str(e)}",
                 progress_percent=100
             )
-        except:
+        except Exception:
             pass
         raise e
 
-        
+
 @shared_task(bind=True, rate_limit="1/s", max_retries=3)
 def core_web_vitals_analysis(self, page_id):
     try:
@@ -333,11 +344,11 @@ def core_web_vitals_analysis(self, page_id):
     page.core_web_vitals_performance_score=core_web_vitals_performance_score
     page.mobile_font_readability = core_web_vitals["mobile_font_readability"]
     page.mobile_tap_targets = core_web_vitals["mobile_tap_targets"]
-    
-    
+
+
     page.save()
-    
-    
+
+
 
     if core_web_vitals["lcp"]>2.5:
         SEOIssues.objects.create(
@@ -376,7 +387,7 @@ def core_web_vitals_analysis(self, page_id):
             issue_type="WARNING",
             description=f"Text is too small to read on mobile devices on {current_url}"
         )
-    
+
     if not core_web_vitals["mobile_tap_targets"]:
         SEOIssues.objects.create(
             url=page,
@@ -517,7 +528,7 @@ def create_seo_issues(new_page, result_of_parse, status_code, redirect_chainleng
                 url=new_page, issue_type="WARNING",
                 description=f"Canonical tag points to a different URL ({result_of_parse['canonical_tag_check']}) than the page itself on {new_page.url}"
             )
-        
+
         if result_of_parse["url_structure_issues"]:
             issues_text = ", ".join(result_of_parse["url_structure_issues"])
             SEOIssues.objects.create(
@@ -555,11 +566,11 @@ def create_seo_issues(new_page, result_of_parse, status_code, redirect_chainleng
         if result_of_parse["is_schema_json"] and not result_of_parse["is_schema_valid"]:
             errors_text = "; ".join(result_of_parse["schema_errors"][:3])
             SEOIssues.objects.create(url=new_page, issue_type="WARNING", description=f"Structured data has validation issues ({errors_text}) on {new_page.url}")
-            
+
         if result_of_parse["is_hreflang"] and result_of_parse["invalid_hreflang_codes"]:
             codes_text = ", ".join(result_of_parse["invalid_hreflang_codes"])
             SEOIssues.objects.create(url=new_page, issue_type="WARNING", description=f"Invalid hreflang language code(s) ({codes_text}) on {new_page.url}")
-            
+
         if not result_of_parse["has_mobile_viewport_configuration"]:
             SEOIssues.objects.create(url=new_page, issue_type="WARNING", description=f"The website doesnt have proper mobile viewport configuration at {new_page.url}")
 
@@ -577,7 +588,7 @@ def create_seo_issues(new_page, result_of_parse, status_code, redirect_chainleng
 
         if result_of_parse["has_mixed_content"]:
             SEOIssues.objects.create(url=new_page, issue_type="WARNING", description=f"The website has mixed content (HTTPS pages loading HTTP resources) at {new_page.url}")
-        
+
         if result_of_parse["h1"] != "No h1 tags found":
             h1_len = len(result_of_parse["h1"])
             if h1_len < 20 or h1_len > 70:
@@ -590,7 +601,7 @@ def create_seo_issues(new_page, result_of_parse, status_code, redirect_chainleng
 
         if x_robots_noindex:
             SEOIssues.objects.create(url=new_page, issue_type="WARNING", description=f"X-Robots-Tag header contains 'noindex' directive on {new_page.url}")
-        
+
         if is_soft_404(status_code, result_of_parse["title"], result_of_parse["h1"], result_of_parse["word_count"]):
             SEOIssues.objects.create(url=new_page, issue_type="WARNING", description=f"Possible soft 404 detected — page returns 200 but content suggests 'not found' on {new_page.url}")
 
@@ -646,4 +657,3 @@ def retry_failed_core_web_vitals(audit_id):
         core_web_vitals_analysis.delay(page.id)
         queued_count += 1
     return f"Queued {queued_count} failed CWV page queries for retry in audit {audit_id}"
-

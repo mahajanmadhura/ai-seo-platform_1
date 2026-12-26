@@ -154,7 +154,7 @@ def _execute_seo_audit(self, audit_id):
 
     MAX_DEPTH = 5  
     try:
-        MAX_PAGES = 100
+        MAX_PAGES = 10
         CONCURRENT_REQUESTS = min(15, MAX_PAGES)
         while urls_to_visit and len(visited_urls) < MAX_PAGES:
             batch = []
